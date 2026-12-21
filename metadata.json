@@ -1,0 +1,6 @@
+{
+  "name": "My Keyboard",
+  "description": "کیبورد فارسی صوتی و شخصی‌سازی‌شده با نوار صوتی نورانی، صفحه‌های علائم سه‌گانه و پشتیبانی از موتور صوتی آفلاین",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

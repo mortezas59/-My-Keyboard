@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">My Keyboard</string>
+    <string name="ime_service_name">My Keyboard (فارسی)</string>
+    <string name="subtype_persian">فارسی</string>
+    <string name="subtype_english">انگلیسی</string>
+    <string name="sample_note_text">من همان‌گونه که هستم ارزشمندم، بهترینم و لایق بهترین‌ها!</string>
+    <string name="creator_credit">طراحی و ساخت: مهندس صفی‌زاده</string>
+    <string name="splash_subtitle">کیبورد فارسی اختصاصی</string>
+    <string name="settings_subtitle">کیبورد اختصاصی شما</string>
+</resources>
