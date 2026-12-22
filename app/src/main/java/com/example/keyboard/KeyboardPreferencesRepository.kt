@@ -40,13 +40,22 @@ data class KeyboardSettings(
     val heightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
     val layoutMode: KeyboardLayoutMode = KeyboardLayoutMode.NORMAL,
     val voiceEngineType: VoiceEngineType = VoiceEngineType.ANDROID_SPEECH,
+    val voiceLanguage: VoiceLanguage = VoiceLanguage.PERSIAN,
+    val voiceContinuousEnabled: Boolean = true,
+    val voicePunctuationEnabled: Boolean = true,
     val autoZwnjEnabled: Boolean = true,
     val keyPreviewEnabled: Boolean = true,
     val hapticEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
-    val suggestionsEnabled: Boolean = false,
+    val suggestionsEnabled: Boolean = true,
+    val doubleSpacePeriodEnabled: Boolean = true,
+    val showPunctuationRowKeys: Boolean = false,
     val persianDigitsInFaMode: Boolean = true,
+    val showPersianDigitsOnKeys: Boolean = true,
+    val floatingOffsetX: Float = 0f,
+    val floatingOffsetY: Float = 0f,
     val clipboardHistory: List<String> = DEFAULT_CLIPBOARD_SNIPPETS,
+    val pinnedClipboardItems: List<String> = emptyList(),
     val personalDictionary: List<String> = DEFAULT_DICTIONARY_WORDS
 ) {
     fun activePalette(): KeyboardPalette = resolveKeyboardPalette(
@@ -55,6 +64,12 @@ data class KeyboardSettings(
         customKeyHex = customKeyColor,
         customAccentHex = customAccentColor
     )
+
+    fun orderedClipboard(): List<String> {
+        val pinned = pinnedClipboardItems.filter { it.isNotBlank() }
+        val others = clipboardHistory.filter { it.isNotBlank() && it !in pinned }
+        return pinned + others
+    }
 
     companion object {
         val DEFAULT_CLIPBOARD_SNIPPETS = listOf(
@@ -127,13 +142,22 @@ class KeyboardPreferencesRepository(context: Context) {
         heightPreset = KeyboardHeightPreset.fromKey(prefs.getString(KEY_HEIGHT, null)),
         layoutMode = KeyboardLayoutMode.fromKey(prefs.getString(KEY_LAYOUT_MODE, null)),
         voiceEngineType = VoiceEngineType.fromKey(prefs.getString(KEY_VOICE_ENGINE, null)),
+        voiceLanguage = VoiceLanguage.fromKey(prefs.getString(KEY_VOICE_LANG, null)),
+        voiceContinuousEnabled = prefs.getBoolean(KEY_VOICE_CONTINUOUS, true),
+        voicePunctuationEnabled = prefs.getBoolean(KEY_VOICE_PUNCTUATION, true),
         autoZwnjEnabled = prefs.getBoolean(KEY_AUTO_ZWNJ, true),
         keyPreviewEnabled = prefs.getBoolean(KEY_PREVIEW_BUBBLE, true),
         hapticEnabled = prefs.getBoolean(KEY_HAPTIC, true),
         soundEnabled = prefs.getBoolean(KEY_SOUND, false),
-        suggestionsEnabled = prefs.getBoolean(KEY_SUGGESTIONS, false),
+        suggestionsEnabled = prefs.getBoolean(KEY_SUGGESTIONS, true),
+        doubleSpacePeriodEnabled = prefs.getBoolean(KEY_DOUBLE_SPACE_PERIOD, true),
+        showPunctuationRowKeys = prefs.getBoolean(KEY_SHOW_PUNCT_KEYS, false),
         persianDigitsInFaMode = prefs.getBoolean(KEY_FA_DIGITS, true),
+        showPersianDigitsOnKeys = prefs.getBoolean(KEY_FA_DIGIT_LABELS, true),
+        floatingOffsetX = prefs.getFloat(KEY_FLOAT_X, 0f),
+        floatingOffsetY = prefs.getFloat(KEY_FLOAT_Y, 0f),
         clipboardHistory = loadStringList(KEY_CLIPBOARD, KeyboardSettings.DEFAULT_CLIPBOARD_SNIPPETS),
+        pinnedClipboardItems = loadStringList(KEY_PINNED_CLIPBOARD, emptyList()),
         personalDictionary = loadStringList(KEY_DICTIONARY, KeyboardSettings.DEFAULT_DICTIONARY_WORDS)
     )
 
@@ -185,6 +209,11 @@ class KeyboardPreferencesRepository(context: Context) {
         _settings.value = _settings.value.copy(persianDigitsInFaMode = enabled)
     }
 
+    fun setShowPersianDigitsOnKeys(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FA_DIGIT_LABELS, enabled).apply()
+        _settings.value = _settings.value.copy(showPersianDigitsOnKeys = enabled)
+    }
+
     fun setFontPreset(preset: KeyboardFontPreset) {
         prefs.edit().putString(KEY_FONT, preset.storageKey).apply()
         _settings.value = _settings.value.copy(fontPreset = preset)
@@ -200,9 +229,36 @@ class KeyboardPreferencesRepository(context: Context) {
         _settings.value = _settings.value.copy(layoutMode = mode)
     }
 
+    fun setFloatingOffset(offsetX: Float, offsetY: Float) {
+        val clampedX = offsetX.coerceIn(-120f, 120f)
+        val clampedY = offsetY.coerceIn(-220f, 40f)
+        prefs.edit()
+            .putFloat(KEY_FLOAT_X, clampedX)
+            .putFloat(KEY_FLOAT_Y, clampedY)
+            .apply()
+        _settings.value = _settings.value.copy(floatingOffsetX = clampedX, floatingOffsetY = clampedY)
+    }
+
+    fun resetFloatingOffset() = setFloatingOffset(0f, 0f)
+
     fun setVoiceEngineType(engine: VoiceEngineType) {
         prefs.edit().putString(KEY_VOICE_ENGINE, engine.storageKey).apply()
         _settings.value = _settings.value.copy(voiceEngineType = engine)
+    }
+
+    fun setVoiceLanguage(language: VoiceLanguage) {
+        prefs.edit().putString(KEY_VOICE_LANG, language.storageKey).apply()
+        _settings.value = _settings.value.copy(voiceLanguage = language)
+    }
+
+    fun setVoiceContinuousEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VOICE_CONTINUOUS, enabled).apply()
+        _settings.value = _settings.value.copy(voiceContinuousEnabled = enabled)
+    }
+
+    fun setVoicePunctuationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_VOICE_PUNCTUATION, enabled).apply()
+        _settings.value = _settings.value.copy(voicePunctuationEnabled = enabled)
     }
 
     fun setAutoZwnjEnabled(enabled: Boolean) {
@@ -230,6 +286,16 @@ class KeyboardPreferencesRepository(context: Context) {
         _settings.value = _settings.value.copy(suggestionsEnabled = enabled)
     }
 
+    fun setDoubleSpacePeriodEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DOUBLE_SPACE_PERIOD, enabled).apply()
+        _settings.value = _settings.value.copy(doubleSpacePeriodEnabled = enabled)
+    }
+
+    fun setShowPunctuationRowKeys(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_PUNCT_KEYS, enabled).apply()
+        _settings.value = _settings.value.copy(showPunctuationRowKeys = enabled)
+    }
+
     fun addClipboardItem(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
@@ -240,9 +306,43 @@ class KeyboardPreferencesRepository(context: Context) {
     }
 
     fun removeClipboardItem(text: String) {
-        val updated = _settings.value.clipboardHistory.filterNot { it == text }
-        saveStringList(KEY_CLIPBOARD, updated)
-        _settings.value = _settings.value.copy(clipboardHistory = updated)
+        val updatedHistory = _settings.value.clipboardHistory.filterNot { it == text }
+        val updatedPinned = _settings.value.pinnedClipboardItems.filterNot { it == text }
+        saveStringList(KEY_CLIPBOARD, updatedHistory)
+        saveStringList(KEY_PINNED_CLIPBOARD, updatedPinned)
+        _settings.value = _settings.value.copy(
+            clipboardHistory = updatedHistory,
+            pinnedClipboardItems = updatedPinned
+        )
+    }
+
+    fun togglePinClipboardItem(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val currentPinned = _settings.value.pinnedClipboardItems
+        val updatedPinned = if (trimmed in currentPinned) {
+            currentPinned.filterNot { it == trimmed }
+        } else {
+            (listOf(trimmed) + currentPinned).take(MAX_PINNED)
+        }
+        val updatedHistory = if (trimmed !in _settings.value.clipboardHistory) {
+            (listOf(trimmed) + _settings.value.clipboardHistory).take(MAX_CLIPS)
+        } else {
+            _settings.value.clipboardHistory
+        }
+        saveStringList(KEY_PINNED_CLIPBOARD, updatedPinned)
+        saveStringList(KEY_CLIPBOARD, updatedHistory)
+        _settings.value = _settings.value.copy(
+            pinnedClipboardItems = updatedPinned,
+            clipboardHistory = updatedHistory
+        )
+    }
+
+    fun clearUnpinnedClipboard() {
+        val pinned = _settings.value.pinnedClipboardItems
+        val remaining = _settings.value.clipboardHistory.filter { it in pinned }
+        saveStringList(KEY_CLIPBOARD, remaining)
+        _settings.value = _settings.value.copy(clipboardHistory = remaining)
     }
 
     fun addDictionaryWord(word: String) {
@@ -272,14 +372,24 @@ class KeyboardPreferencesRepository(context: Context) {
         private const val KEY_HEIGHT = "height_preset"
         private const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_VOICE_ENGINE = "voice_engine"
+        private const val KEY_VOICE_LANG = "voice_lang"
+        private const val KEY_VOICE_CONTINUOUS = "voice_continuous"
+        private const val KEY_VOICE_PUNCTUATION = "voice_punctuation"
         private const val KEY_AUTO_ZWNJ = "auto_zwnj"
         private const val KEY_PREVIEW_BUBBLE = "preview_bubble"
         private const val KEY_HAPTIC = "haptic_enabled"
         private const val KEY_SOUND = "sound_enabled"
         private const val KEY_SUGGESTIONS = "suggestions_enabled"
+        private const val KEY_DOUBLE_SPACE_PERIOD = "double_space_period"
+        private const val KEY_SHOW_PUNCT_KEYS = "show_punct_keys"
         private const val KEY_FA_DIGITS = "fa_digits"
+        private const val KEY_FA_DIGIT_LABELS = "fa_digit_labels"
+        private const val KEY_FLOAT_X = "float_x"
+        private const val KEY_FLOAT_Y = "float_y"
         private const val KEY_CLIPBOARD = "clipboard_history"
+        private const val KEY_PINNED_CLIPBOARD = "pinned_clipboard_items"
         private const val KEY_DICTIONARY = "personal_dictionary"
-        private const val MAX_CLIPS = 15
+        private const val MAX_CLIPS = 25
+        private const val MAX_PINNED = 10
     }
 }

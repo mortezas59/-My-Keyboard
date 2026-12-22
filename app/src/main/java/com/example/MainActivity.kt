@@ -30,7 +30,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,33 +88,85 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            var noteText by remember {
-                mutableStateOf(context.getString(R.string.sample_note_text))
-            }
+            val initialNote = remember { context.getString(R.string.sample_note_text) }
+            var noteText by remember { mutableStateOf(initialNote) }
+            var cursorIndex by remember { mutableIntStateOf(initialNote.length) }
             var composingVoiceText by remember { mutableStateOf("") }
-            val undoStack = remember { mutableStateListOf<String>() }
-            val redoStack = remember { mutableStateListOf<String>() }
+            val undoStack = remember { mutableStateListOf<Pair<String, Int>>() }
+            val redoStack = remember { mutableStateListOf<Pair<String, Int>>() }
             var bannerFeedback by remember { mutableStateOf<String?>(null) }
             var imeStatus by remember { mutableStateOf(readImeSystemStatus(context)) }
+
+            val liveSuggestions by remember {
+                derivedStateOf {
+                    if (!settings.suggestionsEnabled) {
+                        emptyList()
+                    } else {
+                        val safe = cursorIndex.coerceIn(0, noteText.length)
+                        val word = PersianTextPolisher.extractCurrentWord(noteText.substring(0, safe))
+                        PersianTextPolisher.getSuggestions(
+                            currentWord = word,
+                            personalDictionary = settings.personalDictionary,
+                            maxResults = 6
+                        )
+                    }
+                }
+            }
+
+            fun pushSnapshot() {
+                undoStack.add(noteText to cursorIndex)
+                if (undoStack.size > 30) undoStack.removeAt(0)
+                redoStack.clear()
+            }
+
+            fun insertAtCursor(text: String) {
+                val safe = cursorIndex.coerceIn(0, noteText.length)
+                val before = noteText.substring(0, safe)
+                val after = noteText.substring(safe)
+                if (text == " " && preferences.settings.value.autoZwnjEnabled) {
+                    val replacement = PersianTextPolisher.checkLiveZwnjOnSpace(before)
+                    if (replacement != null) {
+                        val trimmedBefore = before.dropLast(replacement.deleteCount)
+                        noteText = trimmedBefore + replacement.replacement + after
+                        cursorIndex = trimmedBefore.length + replacement.replacement.length
+                        return
+                    }
+                }
+                noteText = before + text + after
+                cursorIndex = safe + text.length
+            }
+
+            fun syncClipboard() {
+                runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                    if (!clip.isNullOrBlank()) {
+                        preferences.addClipboardItem(clip)
+                    }
+                }
+            }
 
             val offlineVoiceEngine = remember { OfflineCustomVoiceEngine(context) }
             val androidVoiceEngine = remember {
                 PersianVoiceEngine(
                     context = context,
+                    settingsProvider = { preferences.settings.value },
                     onPartialTranscript = { partial ->
                         composingVoiceText = partial
                     },
-                    onFinalTranscript = { spoken ->
+                    onFinalTranscript = { polished ->
                         composingVoiceText = ""
-                        val polished = PersianTextPolisher.polish(
-                            input = spoken,
-                            applySmartZwnj = preferences.settings.value.autoZwnjEnabled
-                        )
                         if (polished.isNotEmpty()) {
-                            undoStack.add(noteText)
-                            redoStack.clear()
-                            val sep = if (noteText.isNotEmpty() && !noteText.last().isWhitespace()) " " else ""
-                            noteText = noteText + sep + polished
+                            pushSnapshot()
+                            val safe = cursorIndex.coerceIn(0, noteText.length)
+                            val before = noteText.substring(0, safe)
+                            val after = noteText.substring(safe)
+                            val needsSpace = before.isNotEmpty() &&
+                                !before.last().isWhitespace() &&
+                                polished.firstOrNull() !in setOf('.', '،', '؟', '!', ':', '؛', '»', ')', '\n')
+                            val chunk = (if (needsSpace) " " else "") + polished
+                            noteText = before + chunk + after
+                            cursorIndex = safe + chunk.length
                             bannerFeedback = "متن صوتی درج شد"
                         }
                     },
@@ -162,6 +216,7 @@ class MainActivity : ComponentActivity() {
                     if (event == Lifecycle.Event.ON_RESUME) {
                         preferences.reload()
                         imeStatus = readImeSystemStatus(context)
+                        syncClipboard()
                     } else if (event == Lifecycle.Event.ON_STOP) {
                         androidVoiceEngine.cancel()
                         offlineVoiceEngine.cancel()
@@ -262,7 +317,9 @@ class MainActivity : ComponentActivity() {
 
                                             SettingsPage.PLAYGROUND -> KeyboardPlaygroundScreen(
                                                 noteText = noteText,
+                                                cursorIndex = cursorIndex,
                                                 composingVoiceText = composingVoiceText,
+                                                suggestions = liveSuggestions,
                                                 settings = settings,
                                                 voiceState = voiceState,
                                                 canUndo = undoStack.isNotEmpty(),
@@ -275,44 +332,98 @@ class MainActivity : ComponentActivity() {
                                                 },
                                                 onCommitText = { text ->
                                                     activeVoiceEngine.clearStatus()
-                                                    undoStack.add(noteText)
-                                                    if (undoStack.size > 25) undoStack.removeAt(0)
-                                                    redoStack.clear()
-                                                    noteText += text
+                                                    if (text.isNotEmpty()) {
+                                                        pushSnapshot()
+                                                        insertAtCursor(text)
+                                                    }
+                                                },
+                                                onReplaceCurrentWord = { suggestion ->
+                                                    activeVoiceEngine.clearStatus()
+                                                    pushSnapshot()
+                                                    val safe = cursorIndex.coerceIn(0, noteText.length)
+                                                    val before = noteText.substring(0, safe)
+                                                    val after = noteText.substring(safe)
+                                                    val curWord = PersianTextPolisher.extractCurrentWord(before)
+                                                    val keptBefore = if (curWord.isNotEmpty()) before.dropLast(curWord.length) else before
+                                                    val insertion = "$suggestion "
+                                                    noteText = keptBefore + insertion + after
+                                                    cursorIndex = keptBefore.length + insertion.length
+                                                },
+                                                onDoubleSpacePeriod = {
+                                                    activeVoiceEngine.clearStatus()
+                                                    pushSnapshot()
+                                                    val safe = cursorIndex.coerceIn(0, noteText.length)
+                                                    val before = noteText.substring(0, safe)
+                                                    val after = noteText.substring(safe)
+                                                    if (before.endsWith(" ") && before.length >= 2 && before[before.length - 2] != ' ' && before[before.length - 2] != '.') {
+                                                        val trimmed = before.dropLast(1)
+                                                        noteText = "$trimmed. $after"
+                                                        cursorIndex = trimmed.length + 2
+                                                    } else {
+                                                        insertAtCursor(" ")
+                                                    }
                                                 },
                                                 onBackspace = {
                                                     activeVoiceEngine.clearStatus()
-                                                    if (noteText.isNotEmpty()) {
-                                                        undoStack.add(noteText)
-                                                        if (undoStack.size > 25) undoStack.removeAt(0)
-                                                        redoStack.clear()
-                                                        noteText = dropLastCodePoint(noteText)
+                                                    val safe = cursorIndex.coerceIn(0, noteText.length)
+                                                    if (safe > 0) {
+                                                        pushSnapshot()
+                                                        val before = dropLastCodePoint(noteText.substring(0, safe))
+                                                        noteText = before + noteText.substring(safe)
+                                                        cursorIndex = before.length
+                                                    }
+                                                },
+                                                onDeleteWord = {
+                                                    activeVoiceEngine.clearStatus()
+                                                    val safe = cursorIndex.coerceIn(0, noteText.length)
+                                                    if (safe > 0) {
+                                                        pushSnapshot()
+                                                        val before = noteText.substring(0, safe)
+                                                        val trimmedEnd = before.trimEnd()
+                                                        val deleteCount = if (trimmedEnd.isEmpty()) {
+                                                            before.length
+                                                        } else {
+                                                            val lastBreak = trimmedEnd.indexOfLast { it.isWhitespace() || it in "،؛:.!؟()«»" }
+                                                            if (lastBreak >= 0) before.length - (lastBreak + 1) else before.length
+                                                        }.coerceAtLeast(1)
+                                                        val newBefore = before.dropLast(deleteCount)
+                                                        noteText = newBefore + noteText.substring(safe)
+                                                        cursorIndex = newBefore.length
                                                     }
                                                 },
                                                 onEnter = {
                                                     activeVoiceEngine.clearStatus()
-                                                    undoStack.add(noteText)
-                                                    redoStack.clear()
-                                                    noteText += "\n"
+                                                    pushSnapshot()
+                                                    insertAtCursor("\n")
                                                 },
                                                 onUndo = {
                                                     val prev = undoStack.removeLastOrNull()
                                                     if (prev != null) {
-                                                        redoStack.add(noteText)
-                                                        noteText = prev
+                                                        redoStack.add(noteText to cursorIndex)
+                                                        noteText = prev.first
+                                                        cursorIndex = prev.second.coerceIn(0, noteText.length)
                                                     }
                                                 },
                                                 onRedo = {
                                                     val next = redoStack.removeLastOrNull()
                                                     if (next != null) {
-                                                        undoStack.add(noteText)
-                                                        noteText = next
+                                                        undoStack.add(noteText to cursorIndex)
+                                                        noteText = next.first
+                                                        cursorIndex = next.second.coerceIn(0, noteText.length)
                                                     }
                                                 },
-                                                onCursorLeft = {},
-                                                onCursorRight = {},
-                                                onCursorUp = {},
-                                                onCursorDown = {},
+                                                onCursorLeft = {
+                                                    cursorIndex = (cursorIndex + 1).coerceIn(0, noteText.length)
+                                                },
+                                                onCursorRight = {
+                                                    cursorIndex = (cursorIndex - 1).coerceIn(0, noteText.length)
+                                                },
+                                                onCursorUp = {
+                                                    cursorIndex = 0
+                                                },
+                                                onCursorDown = {
+                                                    cursorIndex = noteText.length
+                                                },
                                                 onSelectAll = {
                                                     if (noteText.isNotBlank()) {
                                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -333,10 +444,16 @@ class MainActivity : ComponentActivity() {
                                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                     val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
                                                     if (!pasted.isNullOrEmpty()) {
-                                                        undoStack.add(noteText)
-                                                        redoStack.clear()
-                                                        noteText += pasted
+                                                        pushSnapshot()
+                                                        insertAtCursor(pasted)
                                                     }
+                                                },
+                                                onGetTranslateSourceText = {
+                                                    syncClipboard()
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                                        .orEmpty()
+                                                        .ifEmpty { noteText.trim() }
                                                 },
                                                 onShare = {
                                                     if (noteText.isNotBlank()) {
@@ -349,15 +466,22 @@ class MainActivity : ComponentActivity() {
                                                 },
                                                 onClear = {
                                                     if (noteText.isNotEmpty()) {
-                                                        undoStack.add(noteText)
-                                                        redoStack.clear()
+                                                        pushSnapshot()
                                                         noteText = ""
+                                                        cursorIndex = 0
                                                     }
                                                 },
                                                 onToggleVoice = {
                                                     if (activeVoiceEngine.state.value.isListening) {
                                                         activeVoiceEngine.confirmNow()
                                                     } else if (!activeVoiceEngine.hasMicPermission()) {
+                                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    } else {
+                                                        activeVoiceEngine.startListening()
+                                                    }
+                                                },
+                                                onRetryVoice = {
+                                                    if (!activeVoiceEngine.hasMicPermission()) {
                                                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                                     } else {
                                                         activeVoiceEngine.startListening()
@@ -382,7 +506,15 @@ class MainActivity : ComponentActivity() {
                                                     preferences.setLayoutMode(it)
                                                     bannerFeedback = "چیدمان: ${it.titleFa}"
                                                 },
+                                                onDragFloating = { dx, dy ->
+                                                    val cur = preferences.settings.value
+                                                    preferences.setFloatingOffset(cur.floatingOffsetX + dx, cur.floatingOffsetY + dy)
+                                                },
+                                                onResetFloating = { preferences.resetFloatingOffset() },
+                                                onRefreshClipboard = { syncClipboard() },
+                                                onTogglePinClipboard = { preferences.togglePinClipboardItem(it) },
                                                 onDeleteClipboard = { preferences.removeClipboardItem(it) },
+                                                onClearUnpinnedClipboard = { preferences.clearUnpinnedClipboard() },
                                                 onOpenSettings = {
                                                     androidVoiceEngine.cancel()
                                                     offlineVoiceEngine.cancel()

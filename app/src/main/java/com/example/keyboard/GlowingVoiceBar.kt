@@ -245,19 +245,26 @@ fun GlowingVoiceBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color(0xC2DDF4F7))
                             .clickable(onClick = onToggleCollapse)
                             .testTag("voice_collapse_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardDoubleArrowDown,
-                            contentDescription = "جمع کردن کیبورد برای حالت فقط صوتی",
-                            tint = Color(0xFF1A3A42),
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xC2DDF4F7)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardDoubleArrowDown,
+                                contentDescription = "جمع کردن کیبورد برای حالت فقط صوتی",
+                                tint = Color(0xFF1A3A42),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
                     ScallopedBadgeButton(

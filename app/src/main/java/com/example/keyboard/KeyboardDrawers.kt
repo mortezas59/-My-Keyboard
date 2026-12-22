@@ -32,16 +32,21 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +55,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,11 +69,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /**
- * Approved extra tools ONLY (item #22 + #18 + #19):
+ * Approved extra tools ONLY:
  * Translate, One-handed, Floating, Split, Emojis, Keyboard size, Theme, Half-space, Undo, Redo.
- * Strictly excludes Samsung Pass, Expression, Search, Extract text, YouTube, mojitok, Bitmoji, AR Emoji, Grammarly.
  */
 @Composable
 fun MoreToolsPanel(
@@ -208,7 +215,6 @@ fun CursorControlPanel(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Directional pad
         Box(
             modifier = Modifier
                 .weight(1.3f)
@@ -264,7 +270,6 @@ fun CursorControlPanel(
             }
         }
 
-        // Quick editing buttons
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -303,61 +308,162 @@ private fun CursorActionChip(
     }
 }
 
+/**
+ * Upgraded inline translator:
+ * - Translates live selected text / clipboard snippet using PersianTranslator (glossary + cloud API).
+ * - Supports bidirectional direction toggle (FA→EN / EN→FA).
+ * - Shows quick everyday phrase cards for instant one-tap insertion even offline.
+ */
 @Composable
 fun TranslateInlinePanel(
     palette: KeyboardPalette,
     heightDp: Int,
+    onGetTranslateSourceText: () -> String,
     onInsertPhrase: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val quickPairs = listOf(
-        "سلام" to "Hello",
-        "سپاسگزارم" to "Thank you",
-        "وقت بخیر" to "Good day",
-        "چطور هستید؟" to "How are you?",
-        "بله، متشکرم" to "Yes, thank you",
-        "خوش آمدید" to "Welcome"
-    )
+    val scope = rememberCoroutineScope()
+    var faToEn by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<TranslationResult?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(Icons.Default.Translate, null, tint = palette.accent, modifier = Modifier.size(18.dp))
-            Text(
-                text = "عبارت‌های آماده ترجمه فارسی ↔ انگلیسی",
-                color = palette.keyText,
-                style = MaterialTheme.typography.labelLarge
-            )
+            Surface(
+                onClick = { faToEn = !faToEn },
+                shape = RoundedCornerShape(10.dp),
+                color = palette.keyBackground,
+                modifier = Modifier
+                    .border(0.75.dp, palette.keyBorder, RoundedCornerShape(10.dp))
+                    .testTag("translate_swap_dir")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(if (faToEn) "فارسی" else "انگلیسی", color = palette.keyText, style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Default.SwapHoriz, "تعویض جهت", tint = palette.accent, modifier = Modifier.size(16.dp))
+                    Text(if (faToEn) "انگلیسی" else "فارسی", color = palette.keyText, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            Surface(
+                onClick = {
+                    val src = onGetTranslateSourceText().trim()
+                    if (src.isEmpty()) {
+                        result = TranslationResult("", "", false, "متنی در کادر یا کلیپ‌بورد انتخاب نشده است.")
+                    } else {
+                        isLoading = true
+                        scope.launch {
+                            result = PersianTranslator.translate(src, faToEn = faToEn)
+                            isLoading = false
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                color = palette.accent,
+                modifier = Modifier.testTag("translate_selection_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = palette.onAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else {
+                        Icon(Icons.Default.Translate, null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
+                    }
+                    Text(
+                        text = "ترجمه متن / کلیپ‌بورد",
+                        color = palette.onAccent,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
+
+        val currentResult = result
+        if (currentResult != null) {
+            Surface(
+                onClick = {
+                    if (currentResult.translatedText.isNotEmpty()) {
+                        onInsertPhrase(currentResult.translatedText)
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = palette.keyBackground,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentResult.errorMessage ?: currentResult.translatedText,
+                            color = if (currentResult.errorMessage != null) palette.keyHintText else palette.keyText,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (currentResult.errorMessage == null) {
+                            Text(
+                                text = if (currentResult.isFromCloud) "ترجمه آنلاین • برای درج لمس کنید" else "واژه‌نامه آفلاین • برای درج لمس کنید",
+                                color = palette.accent,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            items(quickPairs) { (fa, en) ->
+            items(PersianTranslator.quickPairs) { (fa, en) ->
+                val primary = if (faToEn) en else fa
+                val secondary = if (faToEn) fa else en
                 Surface(
-                    onClick = { onInsertPhrase(en) },
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = { onInsertPhrase(primary) },
+                    shape = RoundedCornerShape(10.dp),
                     color = palette.keyBackground,
-                    modifier = Modifier.border(0.75.dp, palette.keyBorder, RoundedCornerShape(12.dp))
+                    modifier = Modifier.border(0.75.dp, palette.keyBorder, RoundedCornerShape(10.dp))
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        Text(fa, color = palette.keyHintText, style = MaterialTheme.typography.labelSmall)
+                        Text(secondary, color = palette.keyHintText, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            en,
+                            primary,
                             color = palette.keyText,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -454,13 +560,19 @@ fun EmojiDrawerPanel(
     }
 }
 
+/**
+ * Upgraded Clipboard drawer with Pin/Unpin support and Clear-all-unpinned action.
+ */
 @Composable
 fun ClipboardDrawerPanel(
     palette: KeyboardPalette,
     heightDp: Int,
     items: List<String>,
+    pinnedItems: List<String>,
     onPaste: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onClearUnpinned: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -480,17 +592,35 @@ fun ClipboardDrawerPanel(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("کلیپ‌بورد", color = palette.keyText, style = MaterialTheme.typography.titleMedium)
             }
-            Surface(
-                onClick = onClose,
-                shape = RoundedCornerShape(10.dp),
-                color = palette.accent
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "بازگشت",
-                    color = palette.onAccent,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                if (items.any { it !in pinnedItems }) {
+                    IconButton(
+                        onClick = onClearUnpinned,
+                        modifier = Modifier.testTag("clipboard_clear_unpinned")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = "پاک کردن موارد سنجاق‌نشده",
+                            tint = palette.keyHintText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onClose,
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.accent
+                ) {
+                    Text(
+                        text = "بازگشت",
+                        color = palette.onAccent,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -510,14 +640,19 @@ fun ClipboardDrawerPanel(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(items, key = { it }) { snippet ->
+                    val isPinned = snippet in pinnedItems
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(palette.keyBackground)
-                            .border(0.75.dp, palette.keyBorder, RoundedCornerShape(12.dp))
+                            .border(
+                                width = if (isPinned) 1.dp else 0.75.dp,
+                                color = if (isPinned) palette.accent else palette.keyBorder,
+                                shape = RoundedCornerShape(12.dp)
+                            )
                             .clickable { onPaste(snippet) }
-                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -528,6 +663,14 @@ fun ClipboardDrawerPanel(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = { onTogglePin(snippet) }) {
+                            Icon(
+                                imageVector = if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = if (isPinned) "برداشتن سنجاق" else "سنجاق کردن",
+                                tint = if (isPinned) palette.accent else palette.keyHintText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         IconButton(onClick = { onDelete(snippet) }) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,

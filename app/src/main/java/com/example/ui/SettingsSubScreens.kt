@@ -31,12 +31,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +61,7 @@ import com.example.keyboard.KeyboardPreferencesRepository
 import com.example.keyboard.KeyboardSettings
 import com.example.keyboard.KeyboardThemeId
 import com.example.keyboard.VoiceEngineType
+import com.example.keyboard.VoiceLanguage
 import com.example.keyboard.resolveKeyboardPalette
 
 @Composable
@@ -163,6 +168,13 @@ fun LanguagesSubScreen(
                 subtitle = "در صفحه !#1 با زدن 1–0 حباب و عدد فارسی (۱–۰) تایپ می‌شود",
                 checked = settings.persianDigitsInFaMode,
                 onCheckedChange = { preferences.setPersianDigitsInFaMode(it) }
+            )
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+            SwitchItemRow(
+                title = "نمایش برچسب فارسی روی کلید اعداد",
+                subtitle = "در صفحه !#1 ظاهر کلیدها را به‌صورت ۱ تا ۰ نمایش می‌دهد",
+                checked = settings.showPersianDigitsOnKeys,
+                onCheckedChange = { preferences.setShowPersianDigitsOnKeys(it) }
             )
         }
 
@@ -285,13 +297,95 @@ fun ThemesSubScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
+        val initBgHsv = remember(settings.customBgColor) { colorToHsv(settings.customBgColor) }
+        val initAccHsv = remember(settings.customAccentColor) { colorToHsv(settings.customAccentColor) }
+        var bgHue by remember(settings.customBgColor) { mutableFloatStateOf(initBgHsv[0]) }
+        var bgLight by remember(settings.customBgColor) { mutableFloatStateOf(initBgHsv[2]) }
+        var accHue by remember(settings.customAccentColor) { mutableFloatStateOf(initAccHsv[0]) }
+
+        val liveBg = Color.hsv(bgHue, 0.35f, bgLight.coerceIn(0.14f, 0.98f))
+        val liveAcc = Color.hsv(accHue, 0.78f, 0.68f)
+        val liveKey = if (bgLight < 0.45f) Color(0xFF2B3B48) else Color(0xEEFFFFFF)
+        val applyLiveCustom = {
+            preferences.setCustomColors(
+                bgHex = (liveBg.toArgb().toLong() and 0xFFFFFFFFL),
+                keyHex = (liveKey.toArgb().toLong() and 0xFFFFFFFFL),
+                accentHex = (liveAcc.toArgb().toLong() and 0xFFFFFFFFL)
+            )
+        }
+
         WhiteCardGroup {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("ساخت تم اختصاصی", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0F172A))
-                Text("یک ترکیب رنگ دلخواه برای پس‌زمینه و کلیدهای کیبورد انتخاب کنید:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                Text("ساخت تم اختصاصی آزاد", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0F172A))
+                Text("رنگ پس‌زمینه، روشنایی و رنگ کلیدهای فعال را تنظیم کنید:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+
+                // Mini live keyboard preview
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(liveBg)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("ص", "ق", "ع", "ی", "ا").forEach { letter ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(liveKey),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = letter,
+                                color = if (bgLight < 0.45f) Color.White else Color(0xFF15252C),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(liveAcc),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("↵", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Text("طیف رنگ پس‌زمینه", style = MaterialTheme.typography.labelMedium, color = Color(0xFF334155))
+                Slider(
+                    value = bgHue,
+                    onValueChange = { bgHue = it },
+                    onValueChangeFinished = applyLiveCustom,
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(thumbColor = liveAcc, activeTrackColor = liveAcc)
+                )
+
+                Text("روشنایی پس‌زمینه (تیره تا روشن)", style = MaterialTheme.typography.labelMedium, color = Color(0xFF334155))
+                Slider(
+                    value = bgLight,
+                    onValueChange = { bgLight = it },
+                    onValueChangeFinished = applyLiveCustom,
+                    valueRange = 0.14f..0.98f,
+                    colors = SliderDefaults.colors(thumbColor = liveAcc, activeTrackColor = liveAcc)
+                )
+
+                Text("طیف رنگ تأکید (دکمه‌های فعال و حباب)", style = MaterialTheme.typography.labelMedium, color = Color(0xFF334155))
+                Slider(
+                    value = accHue,
+                    onValueChange = { accHue = it },
+                    onValueChangeFinished = applyLiveCustom,
+                    valueRange = 0f..360f,
+                    colors = SliderDefaults.colors(thumbColor = liveAcc, activeTrackColor = liveAcc)
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -331,6 +425,12 @@ fun ThemesSubScreen(
             }
         }
     }
+}
+
+private fun colorToHsv(argb: Long): FloatArray {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb.toInt(), hsv)
+    return hsv
 }
 
 @Composable
@@ -586,10 +686,59 @@ fun TypingSettingsSubScreen(
                         Text("فعال‌سازی دسترسی میکروفون")
                     }
                 }
+
+                if (settings.voiceEngineType == VoiceEngineType.ANDROID_SPEECH) {
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+                    Text("زبان تشخیص گفتار آنلاین", style = MaterialTheme.typography.labelLarge, color = Color(0xFF0F172A))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceLanguage.entries.forEach { lang ->
+                            val selected = settings.voiceLanguage == lang
+                            Surface(
+                                onClick = { preferences.setVoiceLanguage(lang) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) Color(0xFF008F9E) else Color(0xFFF1F5F9),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        lang.labelFa,
+                                        color = if (selected) Color.White else Color(0xFF0F172A),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = "فرمان‌های صوتی فعال: «نقطه»، «ویرگول»، «علامت سوال»، «خط جدید»، «نیم‌فاصله»، «گیومه باز/بسته».",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B)
+                    )
+                }
             }
         }
 
         WhiteCardGroup {
+            SwitchItemRow(
+                title = "تایپ صوتی پیوسته",
+                subtitle = "ادامه خودکار گوش دادن بعد از مکث کوتاه تا زمان زدن ✓ یا ×",
+                checked = settings.voiceContinuousEnabled,
+                onCheckedChange = { preferences.setVoiceContinuousEnabled(it) }
+            )
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+            SwitchItemRow(
+                title = "نقطه‌گذاری صوتی هوشمند",
+                subtitle = "تبدیل کلماتی مثل «نقطه» و «ویرگول» و «خط جدید» به علامت",
+                checked = settings.voicePunctuationEnabled,
+                onCheckedChange = { preferences.setVoicePunctuationEnabled(it) }
+            )
+            HorizontalDivider(color = Color(0xFFE2E8F0))
             SwitchItemRow(
                 title = "حباب پیش‌نمایش کلید",
                 subtitle = "نمایش حرف یا عدد فارسی بالای کلید هنگام لمس",
@@ -599,14 +748,28 @@ fun TypingSettingsSubScreen(
             HorizontalDivider(color = Color(0xFFE2E8F0))
             SwitchItemRow(
                 title = "اصلاح خودکار نیم‌فاصله",
-                subtitle = "اعمال هوشمند نیم‌فاصله در متن تایپ صوتی",
+                subtitle = "اعمال هوشمند نیم‌فاصله در تایپ دستی و تایپ صوتی",
                 checked = settings.autoZwnjEnabled,
                 onCheckedChange = { preferences.setAutoZwnjEnabled(it) }
             )
             HorizontalDivider(color = Color(0xFFE2E8F0))
             SwitchItemRow(
+                title = "دوبار فاصله = نقطه",
+                subtitle = "با دو لمس سریع فاصله، یک نقطه و فاصله درج می‌شود",
+                checked = settings.doubleSpacePeriodEnabled,
+                onCheckedChange = { preferences.setDoubleSpacePeriodEnabled(it) }
+            )
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+            SwitchItemRow(
+                title = "نمایش کلیدهای سریع «،» و «.»",
+                subtitle = "افزودن نقطه و ویرگول کنار کلید فاصله در ردیف پایین",
+                checked = settings.showPunctuationRowKeys,
+                onCheckedChange = { preferences.setShowPunctuationRowKeys(it) }
+            )
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+            SwitchItemRow(
                 title = "لرزش هنگام لمس کلیدها",
-                subtitle = "بازخورد لمسی ملایم در هر ضربه",
+                subtitle = "بازخورد لمسی ملایم در هر ضربه و حرکت مکان‌نما",
                 checked = settings.hapticEnabled,
                 onCheckedChange = { preferences.setHapticEnabled(it) }
             )
@@ -620,7 +783,7 @@ fun TypingSettingsSubScreen(
             HorizontalDivider(color = Color(0xFFE2E8F0))
             SwitchItemRow(
                 title = "پیشنهاد کلمه‌ها",
-                subtitle = "نمایش کلمه‌های شخصی از فرهنگ لغت",
+                subtitle = "نمایش نوار پیشنهاد از فرهنگ لغت شخصی و واژگان فارسی",
                 checked = settings.suggestionsEnabled,
                 onCheckedChange = { preferences.setSuggestionsEnabled(it) }
             )

@@ -23,7 +23,7 @@ object KeyboardFeedback {
                 HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
             )
             if (!performed) {
-                vibrateFallback(context)
+                vibrateFallback(context, durationMs = 18L)
             }
         }
         if (soundEnabled) {
@@ -32,8 +32,29 @@ object KeyboardFeedback {
         }
     }
 
+    /** Light subtle tick for spacebar cursor scrub and word-delete swipe gestures. */
+    fun tick(
+        view: View,
+        context: Context,
+        hapticEnabled: Boolean
+    ) {
+        if (!hapticEnabled) return
+        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            HapticFeedbackConstants.TEXT_HANDLE_MOVE
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        val performed = view.performHapticFeedback(
+            constant,
+            HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+        )
+        if (!performed) {
+            vibrateFallback(context, durationMs = 8L)
+        }
+    }
+
     @Suppress("DEPRECATION")
-    private fun vibrateFallback(context: Context) {
+    private fun vibrateFallback(context: Context, durationMs: Long) {
         runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -43,9 +64,9 @@ object KeyboardFeedback {
             }
             if (vibrator?.hasVibrator() == true) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vibrator.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
                 } else {
-                    vibrator.vibrate(18L)
+                    vibrator.vibrate(durationMs)
                 }
             }
         }

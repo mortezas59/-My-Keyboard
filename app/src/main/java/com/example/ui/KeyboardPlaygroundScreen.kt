@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.view.inputmethod.EditorInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,9 @@ import com.example.keyboard.VoiceUiState
 @Composable
 fun KeyboardPlaygroundScreen(
     noteText: String,
+    cursorIndex: Int,
     composingVoiceText: String,
+    suggestions: List<String>,
     settings: KeyboardSettings,
     voiceState: VoiceUiState,
     canUndo: Boolean,
@@ -56,7 +59,10 @@ fun KeyboardPlaygroundScreen(
     bannerFeedback: String?,
     onBack: () -> Unit,
     onCommitText: (String) -> Unit,
+    onReplaceCurrentWord: (String) -> Unit,
+    onDoubleSpacePeriod: () -> Unit,
     onBackspace: () -> Unit,
+    onDeleteWord: () -> Unit,
     onEnter: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -67,23 +73,33 @@ fun KeyboardPlaygroundScreen(
     onSelectAll: () -> Unit,
     onCopy: () -> Unit,
     onPaste: () -> Unit,
+    onGetTranslateSourceText: () -> String,
     onShare: () -> Unit,
     onClear: () -> Unit,
     onToggleVoice: () -> Unit,
+    onRetryVoice: () -> Unit,
     onConfirmVoice: () -> Unit,
     onToggleVoiceCollapse: () -> Unit,
     onCancelVoice: () -> Unit,
     onCycleTheme: () -> Unit,
     onCycleSize: () -> Unit,
     onSetLayoutMode: (KeyboardLayoutMode) -> Unit,
+    onDragFloating: (dx: Float, dy: Float) -> Unit,
+    onResetFloating: () -> Unit,
+    onRefreshClipboard: () -> Unit,
+    onTogglePinClipboard: (String) -> Unit,
     onDeleteClipboard: (String) -> Unit,
+    onClearUnpinnedClipboard: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = settings.activePalette()
+    val safeCursor = cursorIndex.coerceIn(0, noteText.length)
+    val beforeCursor = noteText.substring(0, safeCursor)
+    val afterCursor = noteText.substring(safeCursor)
     val fullVisibleText = if (composingVoiceText.isNotEmpty()) {
-        val sep = if (noteText.isNotEmpty() && !noteText.last().isWhitespace()) " " else ""
-        noteText + sep + composingVoiceText
+        val sep = if (beforeCursor.isNotEmpty() && !beforeCursor.last().isWhitespace()) " " else ""
+        beforeCursor + sep + composingVoiceText + afterCursor
     } else {
         noteText
     }
@@ -96,7 +112,6 @@ fun KeyboardPlaygroundScreen(
                 Brush.verticalGradient(listOf(palette.noteCanvasTop, palette.noteCanvasBottom))
             )
     ) {
-        // Minimal clean top bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -114,7 +129,7 @@ fun KeyboardPlaygroundScreen(
                     color = palette.keyBackground.copy(alpha = 0.85f),
                     modifier = Modifier.testTag("playground_back_button")
                 ) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "بازگشت به تنظیمات",
@@ -156,7 +171,7 @@ fun KeyboardPlaygroundScreen(
             }
         }
 
-        // Target note field — live spoken Persian text streams RIGHT HERE (NOT inside the glowing bar!)
+        // Target note field with real cursor position and live voice transcript streaming
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -180,9 +195,9 @@ fun KeyboardPlaygroundScreen(
                 } else {
                     Text(
                         text = buildAnnotatedString {
-                            append(noteText)
+                            append(beforeCursor)
                             if (composingVoiceText.isNotEmpty()) {
-                                if (noteText.isNotEmpty() && !noteText.last().isWhitespace()) append(" ")
+                                if (beforeCursor.isNotEmpty() && !beforeCursor.last().isWhitespace()) append(" ")
                                 withStyle(
                                     SpanStyle(
                                         color = palette.accent,
@@ -195,6 +210,7 @@ fun KeyboardPlaygroundScreen(
                             withStyle(SpanStyle(color = palette.accent)) {
                                 append("▏")
                             }
+                            append(afterCursor)
                         },
                         color = palette.noteTextColor,
                         style = MaterialTheme.typography.headlineSmall.copy(
@@ -252,7 +268,11 @@ fun KeyboardPlaygroundScreen(
                                 color = palette.accent.copy(alpha = 0.16f)
                             ) {
                                 Text(
-                                    text = "در حال درج زنده در کادر متن…",
+                                    text = if (voiceState.isRestarting) {
+                                        "در حال ادامه گوش دادن (${voiceState.activeLanguage.shortLabel})…"
+                                    } else {
+                                        "تایپ صوتی آنلاین (${voiceState.activeLanguage.shortLabel})…"
+                                    },
                                     color = palette.noteTextColor,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -264,15 +284,19 @@ fun KeyboardPlaygroundScreen(
             }
         }
 
-        // Exact pixel-faithful default keyboard docked seamlessly at the bottom
         PersianKeyboardView(
             settings = settings,
             voiceState = voiceState,
+            suggestions = suggestions,
             canUndo = canUndo,
             canRedo = canRedo,
+            imeAction = EditorInfo.IME_ACTION_NONE,
             applyNavigationBarInsets = false,
             onCommitText = onCommitText,
+            onReplaceCurrentWord = onReplaceCurrentWord,
+            onDoubleSpacePeriod = onDoubleSpacePeriod,
             onBackspace = onBackspace,
+            onDeleteWord = onDeleteWord,
             onEnter = onEnter,
             onUndo = onUndo,
             onRedo = onRedo,
@@ -283,14 +307,21 @@ fun KeyboardPlaygroundScreen(
             onSelectAll = onSelectAll,
             onCopy = onCopy,
             onPaste = onPaste,
+            onGetTranslateSourceText = onGetTranslateSourceText,
             onToggleVoice = onToggleVoice,
+            onRetryVoice = onRetryVoice,
             onConfirmVoice = onConfirmVoice,
             onToggleVoiceCollapse = onToggleVoiceCollapse,
             onCancelVoice = onCancelVoice,
             onCycleTheme = onCycleTheme,
             onCycleSize = onCycleSize,
             onSetLayoutMode = onSetLayoutMode,
+            onDragFloating = onDragFloating,
+            onResetFloating = onResetFloating,
+            onRefreshClipboard = onRefreshClipboard,
+            onTogglePinClipboard = onTogglePinClipboard,
             onDeleteClipboard = onDeleteClipboard,
+            onClearUnpinnedClipboard = onClearUnpinnedClipboard,
             onOpenSettings = onOpenSettings
         )
     }
